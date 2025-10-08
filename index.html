@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Gabay QR Builder</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 20px; background:#0b1220; color:#fff; }
+    .card { background:#101826; border-radius:12px; padding:16px; max-width:560px; margin:auto; }
+    label { display:block; margin-top:12px; font-weight:600; }
+    input, button { margin-top:6px; padding:10px; border-radius:8px; border:1px solid #2c3b55; background:#0f172a; color:#fff; width:100%; }
+    button { background:#63C1E3; color:#0b1220; border:none; font-weight:700; cursor:pointer; }
+    #qrcode { margin-top:16px; display:flex; justify-content:center; }
+    .row { display:flex; gap:10px; }
+    .row > * { flex:1; }
+    .hint { color:#9eb3d3; font-size:12px; margin-top:4px; }
+    a { color:#63C1E3; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Gabay QR Builder</h2>
+    <div class="row">
+      <div>
+        <label>Node ID (e.g., cl1)</label>
+        <input id="nodeId" placeholder="cl1" />
+        <div class="hint">Must match your nodes.json id</div>
+      </div>
+      <div>
+        <label>Heading (0..360)</label>
+        <input id="heading" type="number" min="0" max="360" placeholder="90" />
+        <div class="hint">UP direction: 0=N, 90=E, 180=S, 270=W</div>
+      </div>
+    </div>
+    <label>Base URL (your domain)</label>
+    <input id="baseUrl" placeholder="https://your-domain" />
+    <div class="hint">Example: https://gabay.example.com</div>
+
+    <button id="autoHeading">Use device heading (beta)</button>
+    <button id="make">Generate QR</button>
+    <div id="finalUrl" class="hint"></div>
+    <div id="qrcode"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+  <script>
+    const nodeId = document.getElementById('nodeId');
+    const heading = document.getElementById('heading');
+    const baseUrl = document.getElementById('baseUrl');
+    const finalUrl = document.getElementById('finalUrl');
+    const qrcodeDiv = document.getElementById('qrcode');
+    const makeBtn = document.getElementById('make');
+    const autoBtn = document.getElementById('autoHeading');
+
+    async function getDeviceHeading() {
+      // Best effort (requires user gesture + permission on iOS)
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' &&
+            typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') return null;
+        }
+        return new Promise((resolve) => {
+          function handler(e) {
+            // alpha: 0..360 degrees rotation around Z; treat as compass-like
+            if (e.alpha != null) {
+              window.removeEventListener('deviceorientation', handler);
+              resolve(Math.round(e.alpha));
+            } else {
+              resolve(null);
+            }
+          }
+          window.addEventListener('deviceorientation', handler, { once: true });
+          setTimeout(() => resolve(null), 2000);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    autoBtn.onclick = async () => {
+      const h = await getDeviceHeading();
+      if (h != null) heading.value = h;
+      else alert('Device heading not available. Enter heading manually.');
+    };
+
+    makeBtn.onclick = () => {
+      const id = (nodeId.value || '').trim();
+      const h = (heading.value || '').trim();
+      const base = (baseUrl.value || '').trim().replace(/\\$/, '');
+      if (!id || !base) { alert('Enter node id and base URL'); return; }
+      const url = `${base}/n?id=${encodeURIComponent(id)}${h?`&heading=${encodeURIComponent(h)}`:''}`;
+      finalUrl.textContent = url;
+      qrcodeDiv.innerHTML = '';
+      const canvas = document.createElement('canvas');
+      qrcodeDiv.appendChild(canvas);
+      QRCode.toCanvas(canvas, url, { width: 256, color: { dark: '#000000', light: '#ffffff' } }, (err) => {
+        if (err) alert(err);
+      });
+    };
+  </script>
+</body>
+</html>
